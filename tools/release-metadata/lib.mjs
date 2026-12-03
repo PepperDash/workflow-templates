@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 
-export const SCRIPT_VERSION = 'pepperdash-metadata@0.2.0';
+export const SCRIPT_VERSION = 'pepperdash-metadata@0.3.0';
 
 const schemasDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'schemas');
 const loadSchema = (name) => JSON.parse(readFileSync(join(schemasDir, `${name}.schema.json`), 'utf8'));
@@ -46,6 +46,28 @@ const CARRIED_FIELDS = [
   'deviceKind',
   'catalog',
 ];
+
+/**
+ * What the config tool offers a typeName as: Add Room lists the types that implement
+ * IEssentialsRoom. Undefined when the interfaces aren't known, so the baseline's value stands.
+ */
+export function deviceKindFor(interfaces) {
+  if (!interfaces?.length) return undefined;
+  if (interfaces.includes('IEssentialsRoomCombiner')) return 'roomCombiner';
+  if (interfaces.includes('IEssentialsRoom')) return 'room';
+  return 'device';
+}
+
+/** Sets entry.deviceKind from its interfaces, and records where it came from */
+function setDeviceKind(entry, sources) {
+  const kind = deviceKindFor(entry.interfaces);
+  if (kind) {
+    entry.deviceKind = kind;
+    sources.deviceKind = 'interfaces';
+  } else if (entry.deviceKind) {
+    sources.deviceKind = 'baseline';
+  }
+}
 
 export function assetTypeOf(name) {
   const ext = name.split('.').pop()?.toLowerCase();
@@ -306,6 +328,7 @@ export function assembleTypeName(facts, baseline, formSidecarEntry) {
   for (const field of CARRIED_FIELDS) {
     if (baseline?.[field] !== undefined) entry[field] = baseline[field];
   }
+  setDeviceKind(entry, sources);
 
   addFormMetadata(entry, sources, [
     ['sidecar', formSidecarEntry],
@@ -363,6 +386,7 @@ export function assembleDeclaredTypeName(declared, baseline, formSidecarEntry) {
       if (field === 'routingPorts') sources.routingPorts = 'baseline';
     }
   }
+  setDeviceKind(entry, sources);
   addFormMetadata(entry, sources, [
     ['sidecar', formSidecarEntry],
     ['declared', declaredForm],

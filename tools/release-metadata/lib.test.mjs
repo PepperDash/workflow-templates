@@ -68,9 +68,24 @@ describe('assembleTypeName', () => {
       schema: 'code',
       descriptions: { code: 0, baseline: 0, missing: ['host'] },
       interfaces: 'code',
+      deviceKind: 'interfaces',
       routingPorts: 'code',
     });
     assert.deepEqual(gaps, []);
+  });
+
+  it('sets deviceKind from the interfaces, so Add Room lists what implements IEssentialsRoom', () => {
+    const kind = (interfaces, baselineKind) =>
+      assembleTypeName(facts({ interfaces }), { deviceKind: baselineKind }).entry.deviceKind;
+    assert.equal(kind(['IEssentialsRoom', 'IKeyed'], 'device'), 'room');
+    assert.equal(kind(['IEssentialsRoomCombiner', 'IEssentialsRoom'], 'room'), 'roomCombiner');
+    // A room plugin's other types, and a baseline that called a non-room a room
+    assert.equal(kind(['IKeyed'], 'room'), 'device');
+    // Interfaces unknown: the baseline's value stands
+    const unknown = assembleTypeName(facts({ interfaces: null }), { deviceKind: 'room' });
+    assert.equal(unknown.entry.deviceKind, 'room');
+    assert.equal(unknown.sources.deviceKind, 'baseline');
+    assert.equal(assembleTypeName(facts({ interfaces: null }), undefined).entry.deviceKind, undefined);
   });
 
   it('falls back to the baseline, then reports a gap', () => {
@@ -626,7 +641,7 @@ describe('declared typeNames', () => {
   it('adds them next to the factory typeNames, and passes the gate', () => {
     const { doc, report } = assemble({ facts: extracted, baseline: null, formSidecar: null, typeNamesSidecar, release });
     assert.deepEqual(Object.keys(doc.typeNames).sort(), ['rmc4', 'testDevice']);
-    assert.deepEqual(doc.typeNames.rmc4, processor);
+    assert.deepEqual(doc.typeNames.rmc4, { ...processor, deviceKind: 'device' });
     assert.equal(report.rmc4.sources.declared, true);
     assert.deepEqual(gate({ doc, facts: extracted, formSidecar: null, typeNamesSidecar, report }), { errors: [], warnings: [] });
   });
