@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Ajv from 'ajv';
 
-export const SCRIPT_VERSION = 'pepperdash-metadata@0.2.0';
+export const SCRIPT_VERSION = 'pepperdash-metadata@0.3.0';
 
 const schemasDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'schemas');
 const loadSchema = (name) => JSON.parse(readFileSync(join(schemasDir, `${name}.schema.json`), 'utf8'));
@@ -46,6 +46,32 @@ const CARRIED_FIELDS = [
   'deviceKind',
   'catalog',
 ];
+
+/**
+ * What the config tool offers a typeName as: Add Room lists the types that implement
+ * IEssentialsRoom. Undefined when the interfaces aren't known; [] is known (none), so it's a device.
+ */
+export function deviceKindFor(interfaces) {
+  if (!Array.isArray(interfaces)) return undefined;
+  if (interfaces.includes('IEssentialsRoomCombiner')) return 'roomCombiner';
+  if (interfaces.includes('IEssentialsRoom')) return 'room';
+  return 'device';
+}
+
+/**
+ * Sets entry.deviceKind from its interfaces, and records where it came from. The [] that stands in
+ * when neither the code nor the baseline gave any interfaces isn't an answer, so the baseline's
+ * value stands then.
+ */
+function setDeviceKind(entry, sources) {
+  const kind = sources.interfaces === 'empty' ? undefined : deviceKindFor(entry.interfaces);
+  if (kind) {
+    entry.deviceKind = kind;
+    sources.deviceKind = 'interfaces';
+  } else if (entry.deviceKind) {
+    sources.deviceKind = 'baseline';
+  }
+}
 
 export function assetTypeOf(name) {
   const ext = name.split('.').pop()?.toLowerCase();
@@ -306,6 +332,7 @@ export function assembleTypeName(facts, baseline, formSidecarEntry) {
   for (const field of CARRIED_FIELDS) {
     if (baseline?.[field] !== undefined) entry[field] = baseline[field];
   }
+  setDeviceKind(entry, sources);
 
   addFormMetadata(entry, sources, [
     ['sidecar', formSidecarEntry],
@@ -363,6 +390,7 @@ export function assembleDeclaredTypeName(declared, baseline, formSidecarEntry) {
       if (field === 'routingPorts') sources.routingPorts = 'baseline';
     }
   }
+  setDeviceKind(entry, sources);
   addFormMetadata(entry, sources, [
     ['sidecar', formSidecarEntry],
     ['declared', declaredForm],
@@ -808,8 +836,8 @@ export function summarize({ doc, report, gateResult, changes, agent }) {
   const typeNames = Object.keys(report);
   if (typeNames.length) {
     lines.push(
-      '| typeName | schema | descriptions | interfaces | routingPorts | formMetadata | gaps |',
-      '|---|---|---|---|---|---|---|',
+      '| typeName | schema | descriptions | interfaces | deviceKind | routingPorts | formMetadata | gaps |',
+      '|---|---|---|---|---|---|---|---|',
     );
     for (const typeName of typeNames) {
       const { sources, gaps } = report[typeName];
@@ -817,7 +845,9 @@ export function summarize({ doc, report, gateResult, changes, agent }) {
       const descriptions = d
         ? `${d.code} code, ${d.baseline} baseline, ${d.agent ? `${d.agent} agent, ` : ''}${d.missing.length} missing`
         : '–';
-      lines.push(`| \`${typeName}\` | ${sources.schema} | ${descriptions} | ${sources.interfaces} | ${sources.routingPorts} | ${sources.formMetadata ?? '–'} | ${gaps.join(', ') || '–'} |`);
+      const deviceKind = doc.typeNames[typeName]?.deviceKind;
+      const kind = deviceKind ? `${deviceKind} (${sources.deviceKind ?? 'baseline'})` : '–';
+      lines.push(`| \`${typeName}\` | ${sources.schema} | ${descriptions} | ${sources.interfaces} | ${kind} | ${sources.routingPorts} | ${sources.formMetadata ?? '–'} | ${gaps.join(', ') || '–'} |`);
     }
     lines.push('');
     const missing = typeNames.filter((t) => report[t].sources.descriptions?.missing.length);
