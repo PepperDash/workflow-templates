@@ -81,11 +81,25 @@ describe('assembleTypeName', () => {
     assert.equal(kind(['IEssentialsRoomCombiner', 'IEssentialsRoom'], 'room'), 'roomCombiner');
     // A room plugin's other types, and a baseline that called a non-room a room
     assert.equal(kind(['IKeyed'], 'room'), 'device');
+    // [] from the code is known: no interfaces, so a device
+    assert.equal(kind([], 'room'), 'device');
     // Interfaces unknown: the baseline's value stands
     const unknown = assembleTypeName(facts({ interfaces: null }), { deviceKind: 'room' });
     assert.equal(unknown.entry.deviceKind, 'room');
     assert.equal(unknown.sources.deviceKind, 'baseline');
     assert.equal(assembleTypeName(facts({ interfaces: null }), undefined).entry.deviceKind, undefined);
+  });
+
+  it('shows where deviceKind came from in the job summary', () => {
+    const { doc, report } = assemble({
+      facts: { typeNames: { lobby: facts({ interfaces: ['IEssentialsRoom'] }), panel: facts({ interfaces: null }) } },
+      baseline: { typeNames: { panel: { deviceKind: 'device' } } },
+      formSidecar: null,
+      release,
+    });
+    const text = summarize({ doc, report, gateResult: { errors: [], warnings: [] }, changes: null, agent: null });
+    assert.match(text, /\| `lobby` \|[^\n]*\| room \(interfaces\) \|/);
+    assert.match(text, /\| `panel` \|[^\n]*\| device \(baseline\) \|/);
   });
 
   it('falls back to the baseline, then reports a gap', () => {

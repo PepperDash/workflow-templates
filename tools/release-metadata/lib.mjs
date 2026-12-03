@@ -49,18 +49,22 @@ const CARRIED_FIELDS = [
 
 /**
  * What the config tool offers a typeName as: Add Room lists the types that implement
- * IEssentialsRoom. Undefined when the interfaces aren't known, so the baseline's value stands.
+ * IEssentialsRoom. Undefined when the interfaces aren't known; [] is known (none), so it's a device.
  */
 export function deviceKindFor(interfaces) {
-  if (!interfaces?.length) return undefined;
+  if (!Array.isArray(interfaces)) return undefined;
   if (interfaces.includes('IEssentialsRoomCombiner')) return 'roomCombiner';
   if (interfaces.includes('IEssentialsRoom')) return 'room';
   return 'device';
 }
 
-/** Sets entry.deviceKind from its interfaces, and records where it came from */
+/**
+ * Sets entry.deviceKind from its interfaces, and records where it came from. The [] that stands in
+ * when neither the code nor the baseline gave any interfaces isn't an answer, so the baseline's
+ * value stands then.
+ */
 function setDeviceKind(entry, sources) {
-  const kind = deviceKindFor(entry.interfaces);
+  const kind = sources.interfaces === 'empty' ? undefined : deviceKindFor(entry.interfaces);
   if (kind) {
     entry.deviceKind = kind;
     sources.deviceKind = 'interfaces';
@@ -832,8 +836,8 @@ export function summarize({ doc, report, gateResult, changes, agent }) {
   const typeNames = Object.keys(report);
   if (typeNames.length) {
     lines.push(
-      '| typeName | schema | descriptions | interfaces | routingPorts | formMetadata | gaps |',
-      '|---|---|---|---|---|---|---|',
+      '| typeName | schema | descriptions | interfaces | deviceKind | routingPorts | formMetadata | gaps |',
+      '|---|---|---|---|---|---|---|---|',
     );
     for (const typeName of typeNames) {
       const { sources, gaps } = report[typeName];
@@ -841,7 +845,9 @@ export function summarize({ doc, report, gateResult, changes, agent }) {
       const descriptions = d
         ? `${d.code} code, ${d.baseline} baseline, ${d.agent ? `${d.agent} agent, ` : ''}${d.missing.length} missing`
         : '–';
-      lines.push(`| \`${typeName}\` | ${sources.schema} | ${descriptions} | ${sources.interfaces} | ${sources.routingPorts} | ${sources.formMetadata ?? '–'} | ${gaps.join(', ') || '–'} |`);
+      const deviceKind = doc.typeNames[typeName]?.deviceKind;
+      const kind = deviceKind ? `${deviceKind} (${sources.deviceKind ?? 'baseline'})` : '–';
+      lines.push(`| \`${typeName}\` | ${sources.schema} | ${descriptions} | ${sources.interfaces} | ${kind} | ${sources.routingPorts} | ${sources.formMetadata ?? '–'} | ${gaps.join(', ') || '–'} |`);
     }
     lines.push('');
     const missing = typeNames.filter((t) => report[t].sources.descriptions?.missing.length);
